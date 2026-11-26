@@ -1,4 +1,4 @@
-module github.com/xallet/tip/x11
+module xallet.app/tip/x11
 
 go 1.25.0
 

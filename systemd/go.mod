@@ -1,4 +1,4 @@
-module github.com/xallet/tip/systemd
+module xallet.app/tip/systemd
 
 go 1.25.0
 

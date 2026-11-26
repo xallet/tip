@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/xallet/tip/pulseaudio"
+	"xallet.app/tip/pulseaudio"
 	cgoengine "github.com/webong/ext/pkg/ext-go/cgoengine/plugin"
 	"github.com/webong/ext/res/system/capture/audio"
 )

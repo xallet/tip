@@ -1,4 +1,4 @@
-module github.com/xallet/tip/pipewire
+module xallet.app/tip/pipewire
 
 go 1.25.0
 

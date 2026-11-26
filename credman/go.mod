@@ -1,4 +1,4 @@
-module github.com/xallet/tip/credman
+module xallet.app/tip/credman
 
 go 1.25.0
 

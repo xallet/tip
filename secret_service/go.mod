@@ -1,4 +1,4 @@
-module github.com/xallet/tip/secret_service
+module xallet.app/tip/secret_service
 
 go 1.25.0
 

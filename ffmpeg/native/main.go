@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/xallet/tip/ffmpeg"
+	"xallet.app/tip/ffmpeg"
 	cgoengine "github.com/webong/ext/pkg/ext-go/cgoengine/plugin"
 	"github.com/webong/ext/res/system/capture/media"
 )

@@ -1,4 +1,4 @@
-module github.com/xallet/tip/keychain
+module xallet.app/tip/keychain
 
 go 1.25.0
 

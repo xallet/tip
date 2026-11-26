@@ -1,6 +1,6 @@
 # systemd service adapter
 
-`github.com/xallet/tip/systemd` implements the portable
+`xallet.app/tip/systemd` implements the portable
 `res/system/service/user` contract for a per-user systemd manager. It owns
 `systemctl --user` invocation, unit naming, status parsing, and registration
 ordering; the caller supplies the unit directory, service name, executable,

@@ -1,4 +1,4 @@
-module github.com/xallet/tip/ffmpeg
+module xallet.app/tip/ffmpeg
 
 go 1.25.0
 

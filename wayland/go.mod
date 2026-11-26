@@ -1,4 +1,4 @@
-module github.com/xallet/tip/wayland
+module xallet.app/tip/wayland
 
 go 1.25.0
 

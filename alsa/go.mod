@@ -1,4 +1,4 @@
-module github.com/xallet/tip/alsa
+module xallet.app/tip/alsa
 
 go 1.25.0
 

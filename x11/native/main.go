@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/xallet/tip/x11"
+	"xallet.app/tip/x11"
 	cgoengine "github.com/webong/ext/pkg/ext-go/cgoengine/plugin"
 	"github.com/webong/ext/res/system/capture/surface"
 )

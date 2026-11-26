@@ -1,6 +1,6 @@
 # ffmpeg desktop recording adapter
 
-`github.com/xallet/tip/ffmpeg` implements `media.Recorder` for the desktop of macOS and
+`xallet.app/tip/ffmpeg` implements `media.Recorder` for the desktop of macOS and
 Windows with the `ffmpeg` command-line tool. It owns `ffmpeg` invocation and the bounded recording
 process. The caller selects the capture source, the format, the frame rate and the duration and
 byte bounds; the adapter chooses no display, device, output path or approval flow.

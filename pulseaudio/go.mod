@@ -1,4 +1,4 @@
-module github.com/xallet/tip/pulseaudio
+module xallet.app/tip/pulseaudio
 
 go 1.25.0
 
