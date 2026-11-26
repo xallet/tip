@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/webong/ext/adapters/credman/store"
+	"github.com/xallet/tip/credman/store"
 	cgoengine "github.com/webong/ext/pkg/ext-go/cgoengine/plugin"
 	"github.com/webong/ext/res/system/service/credential/adapterkit"
 )

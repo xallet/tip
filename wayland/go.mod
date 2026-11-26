@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/wayland
+module github.com/xallet/tip/wayland
 
 go 1.25.0
 

@@ -1,6 +1,6 @@
 # PipeWire audio adapter
 
-`github.com/webong/ext/adapters/pipewire` implements `res/system/capture/audio` with
+`github.com/xallet/tip/pipewire` implements `res/system/capture/audio` with
 `pw-dump`, `pw-record`, and `pw-play`. It owns PipeWire PCM device listing,
 direction-prefixed device identities, and bounded S16_LE streaming.
 

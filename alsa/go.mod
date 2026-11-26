@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/alsa
+module github.com/xallet/tip/alsa
 
 go 1.25.0
 

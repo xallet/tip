@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/systemd
+module github.com/xallet/tip/systemd
 
 go 1.25.0
 

@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/pulseaudio
+module github.com/xallet/tip/pulseaudio
 
 go 1.25.0
 

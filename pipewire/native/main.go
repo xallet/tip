@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/webong/ext/adapters/pipewire"
+	"github.com/xallet/tip/pipewire"
 	cgoengine "github.com/webong/ext/pkg/ext-go/cgoengine/plugin"
 	"github.com/webong/ext/res/system/capture/audio"
 )

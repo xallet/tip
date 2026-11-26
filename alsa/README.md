@@ -1,6 +1,6 @@
 # ALSA audio adapter
 
-`github.com/webong/ext/adapters/alsa` implements `res/system/capture/audio` with
+`github.com/xallet/tip/alsa` implements `res/system/capture/audio` with
 `aplay -L`, `arecord -L`, `aplay`, and `arecord`. It owns ALSA PCM listing,
 direction-prefixed device identities, and bounded S16_LE streaming.
 

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/webong/ext/adapters/secret_service/store"
+	"github.com/xallet/tip/secret_service/store"
 	cgoengine "github.com/webong/ext/pkg/ext-go/cgoengine/plugin"
 	"github.com/webong/ext/res/system/service/credential/adapterkit"
 )

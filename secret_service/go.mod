@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/secret_service
+module github.com/xallet/tip/secret_service
 
 go 1.25.0
 

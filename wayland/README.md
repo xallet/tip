@@ -1,6 +1,6 @@
 # Wayland desktop adapter
 
-`github.com/webong/ext/adapters/wayland` implements `res/system.DesktopDriver`
+`github.com/xallet/tip/wayland` implements `res/system.DesktopDriver`
 with `grim` and `wtype`. It owns compositor command construction, PNG dimension
 checks, and keyboard mapping.
 

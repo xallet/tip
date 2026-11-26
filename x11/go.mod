@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/x11
+module github.com/xallet/tip/x11
 
 go 1.25.0
 

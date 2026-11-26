@@ -1,6 +1,6 @@
 # X11 desktop adapter
 
-`github.com/webong/ext/adapters/x11` implements `res/system.DesktopDriver` with
+`github.com/xallet/tip/x11` implements `res/system.DesktopDriver` with
 `import`, `xdotool`, and `ffmpeg`. It owns command construction, key and pointer
 mapping, PNG dimension checks, and the bounded recording process.
 

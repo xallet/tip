@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/ffmpeg
+module github.com/xallet/tip/ffmpeg
 
 go 1.25.0
 

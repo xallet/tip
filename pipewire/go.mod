@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/pipewire
+module github.com/xallet/tip/pipewire
 
 go 1.25.0
 

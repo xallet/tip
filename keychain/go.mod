@@ -1,4 +1,4 @@
-module github.com/webong/ext/adapters/keychain
+module github.com/xallet/tip/keychain
 
 go 1.25.0
 
