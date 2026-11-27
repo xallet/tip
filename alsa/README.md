@@ -1,6 +1,6 @@
 # ALSA audio adapter
 
-`xallet.app/tip/alsa` implements `res/system/capture/audio` with
+`xallet.app/tip/alsa` implements [ext](https://github.com/webong/ext)'s `res/system/capture/audio` with
 `aplay -L`, `arecord -L`, `aplay`, and `arecord`. It owns ALSA PCM listing,
 direction-prefixed device identities, and bounded S16_LE streaming.
 

@@ -1,6 +1,6 @@
 # X11 desktop adapter
 
-`xallet.app/tip/x11` implements `res/system.DesktopDriver` with
+`xallet.app/tip/x11` implements [ext](https://github.com/webong/ext)'s `res/system.DesktopDriver` with
 `import`, `xdotool`, and `ffmpeg`. It owns command construction, key and pointer
 mapping, PNG dimension checks, and the bounded recording process.
 

@@ -1,6 +1,6 @@
 # Wayland desktop adapter
 
-`xallet.app/tip/wayland` implements `res/system.DesktopDriver`
+`xallet.app/tip/wayland` implements [ext](https://github.com/webong/ext)'s `res/system.DesktopDriver`
 with `grim` and `wtype`. It owns compositor command construction, PNG dimension
 checks, and keyboard mapping.
 
@@ -34,6 +34,6 @@ Cancelling a Stop context releases that caller's wait while cleanup continues.
 The caller selects this driver and every bound. The adapter chooses no product
 identity, output, or approval flow.
 
-`scripts/verify-linux-desktop.sh` runs real capture and bounded WebM recording
+ext's [`scripts/verify-linux-desktop.sh`](https://github.com/webong/ext/blob/main/scripts/verify-linux-desktop.sh) runs real capture and bounded WebM recording
 against an isolated headless wlroots compositor, alongside PipeWire streaming.
 It requires a non-root Linux user and creates no session on the user's desktop.
