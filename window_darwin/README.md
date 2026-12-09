@@ -128,8 +128,20 @@ EXT_SIGN_IDENTITY='Developer ID Application: Example Team (TEAMID)' scripts/rele
 ```
 
 When building target archives on separate runners, place them in one directory
-and run `ext package index dist/index.json dist/window_darwin-*.zip`. Publish
-the index and matching ZIP files together on the versioned release.
+and run `ext package index dist/index.json dist/window_darwin-*.zip`.
+
+Before public distribution, submit each final ZIP to Apple's notarization
+service using a configured keychain profile.
+[Apple's notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+
+```sh
+for archive in dist/window_darwin-*.zip; do
+  xcrun notarytool submit "$archive" --keychain-profile "$NOTARY_PROFILE" --wait
+done
+```
+
+Record an `Accepted` result and submission ID for each archive. Keep the same
+ZIP bytes and publish them with the matching index on the versioned release.
 
 Run the signed two-window acceptance with the archive and its SHA-256 from the
 reviewed index. Use a logged-in macOS 14 or later session. Grant Screen Recording
