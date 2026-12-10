@@ -16,6 +16,10 @@ final class Marker: NSView {
     var presses = 0
     var keys = 0
     var generation = 0
+    var pointerCounts: [String: Int] = [:]
+    var pointerPoints: [String: [Int]] = [:]
+    var movePoints: [[Int]] = []
+    var scrollDelta: [CGFloat] = []
     private var button: NSButton?
 
     init(_ name: String) {
@@ -32,6 +36,8 @@ final class Marker: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("unused") }
+
+    override var acceptsFirstResponder: Bool { true }
 
     func replaceButton() {
         let replacement = NSButton(title: "Press \(name)", target: self, action: #selector(press))
@@ -58,6 +64,23 @@ final class Marker: NSView {
     override func mouseDown(with event: NSEvent) {
         downs += 1
         if marker.contains(convert(event.locationInWindow, from: nil)) { hits += 1 }
+        recordPointer("down", event)
+    }
+
+    override func mouseUp(with event: NSEvent) { recordPointer("up", event) }
+    override func mouseMoved(with event: NSEvent) { recordPointer("move", event) }
+    override func mouseDragged(with event: NSEvent) { recordPointer("drag", event) }
+    override func scrollWheel(with event: NSEvent) {
+        scrollDelta = [event.scrollingDeltaX, event.scrollingDeltaY]
+        recordPointer("scroll", event)
+    }
+
+    private func recordPointer(_ kind: String, _ event: NSEvent) {
+        guard let window else { return }
+        let point = [Int(event.locationInWindow.x), Int(window.frame.height - event.locationInWindow.y)]
+        pointerPoints[kind] = point
+        pointerCounts[kind, default: 0] += 1
+        if kind == "move" { movePoints = Array((movePoints + [point]).suffix(64)) }
         delegate.write()
     }
 
@@ -79,17 +102,8 @@ final class Fixture: NSObject, NSApplicationDelegate {
         guard let screen = NSScreen.main else { exit(1) }
         for (index, name) in ["A", "B"].enumerated() {
             let visible = screen.visibleFrame
-            let window = NSWindow(
-                contentRect: NSRect(x: visible.minX + 40 + CGFloat(index * 280),
-                                    y: visible.midY - 100, width: 230, height: 180),
-                styleMask: [.titled], backing: .buffered, defer: false)
-            window.title = "Ext selected window fixture \(name)"
-            window.isReleasedWhenClosed = false
-            let view = Marker(name)
-            window.contentView = view
-            views[name] = view
-            windows[name] = window
-            window.makeKeyAndOrderFront(nil)
+            createWindow(name, content: NSRect(x: visible.minX + 40 + CGFloat(index * 280),
+                                               y: visible.midY - 100, width: 230, height: 180))
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self,
@@ -107,6 +121,19 @@ final class Fixture: NSObject, NSApplicationDelegate {
         write()
     }
 
+    private func createWindow(_ name: String, content: NSRect) {
+        let window = NSWindow(contentRect: content, styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "Ext selected window fixture \(name)"
+        window.isReleasedWhenClosed = false
+        window.acceptsMouseMovedEvents = true
+        let view = Marker(name)
+        window.contentView = view
+        window.makeFirstResponder(view)
+        views[name] = view
+        windows[name] = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
     private func step() {
         guard FileManager.default.fileExists(atPath: directory.path) else { NSApp.terminate(nil); return }
         if let data = try? Data(contentsOf: commandURL),
@@ -122,8 +149,14 @@ final class Fixture: NSObject, NSApplicationDelegate {
                 window.setFrameOrigin(NSPoint(x: window.frame.minX + 35, y: window.frame.minY + 17))
             case "replace":
                 view.replaceButton()
+            case "replace-window":
+                // Present the new window while the old one still owns its native ID.
+                createWindow(command.window, content: window.contentRect(forFrameRect: window.frame))
+                window.close()
             case "sample":
                 capturedMarker = markerInCapture()
+            case "state":
+                break
             case "close":
                 window.close()
                 windows.removeValue(forKey: command.window)
@@ -170,7 +203,10 @@ final class Fixture: NSObject, NSApplicationDelegate {
                            "width": bounds["Width"], "height": bounds["Height"]].compactMapValues { $0 },
                 "marker": ["x": marker.x, "y": window.frame.height - marker.y],
                 "key": window.isKeyWindow,
+                "windowNumber": window.windowNumber,
                 "downs": view.downs, "hits": view.hits, "presses": view.presses, "keys": view.keys,
+                "pointerCounts": view.pointerCounts, "pointerPoints": view.pointerPoints, "movePoints": view.movePoints,
+                "scrollDelta": view.scrollDelta,
                 "buttonGeneration": view.generation, "text": text,
             ]
         }

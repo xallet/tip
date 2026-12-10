@@ -51,8 +51,8 @@ def encode(value):
     return json.dumps(value, separators=(",", ":")).encode()
 
 
-def run(executable, args, env, **kwargs):
-    return subprocess.run([str(executable), *map(str, args)], env=env, timeout=60, check=True, **kwargs)
+def run(executable, args, env, *, timeout=60, **kwargs):
+    return subprocess.run([str(executable), *map(str, args)], env=env, timeout=timeout, check=True, **kwargs)
 
 
 def peer_registrations(ext, env):
@@ -216,8 +216,9 @@ def fixture(work, env):
         "CFBundleName": binary.name, "CFBundlePackageType": "APPL",
         "NSPrincipalClass": "NSApplication",
     }))
+    # A cold Swift module cache can take longer to compile under Rosetta.
     run("/usr/bin/xcrun", ["swiftc", "-module-cache-path", work / "swift-cache",
-                          ROOT / "Tests/TwoWindowApp.swift", "-o", binary], env)
+                          ROOT / "Tests/TwoWindowApp.swift", "-o", binary], env, timeout=180)
     signer = env.get("EXT_SIGN_IDENTITY", "-")
     timestamp = "--timestamp=none" if signer == "-" else "--timestamp"
     run("/usr/bin/codesign", ["--force", "--options", "runtime", "--sign", signer, timestamp, app], env)
@@ -285,6 +286,69 @@ def ax_element(elements, identifier):
     return matches[0]["element"]
 
 
+def pointer_gestures(peer, directory, snapshot):
+    def point(x, y):
+        geometry = snapshot["geometry"]
+        dimensions = (("x", "width", x), ("y", "height", y))
+        pixels = {axis: local * geometry[f"pixel_{size}"] // geometry["bounds"][size]
+                  for axis, size, local in dimensions}
+        expected = [pixels[axis] * geometry["bounds"][size] // geometry[f"pixel_{size}"]
+                    for axis, size, _ in dimensions]
+        return pixels, expected
+
+    # Use bare content outside the field, button, and capture marker.
+    move, _ = point(204, 67)
+    start, start_point = point(205, 100)
+    end, end_point = point(167, 120)
+    scroll, scroll_point = point(120, 125)
+    events = [
+        {"kind": "pointer-scroll", "point": scroll, "delta_x": 7, "delta_y": -5},
+        {"kind": "pointer-drag", "point": start, "end": end},
+    ]
+    focused = command(directory, "focus", predicate=lambda row: row["active"] and row["windows"]["A"]["key"])
+    input_window(peer, snapshot, {"kind": "pointer-move", "point": move}, "unsupported")
+    # Let AppKit process any queued input before checking both delivery counts.
+    time.sleep(0.1)
+    before = command(directory, "state")
+    for name in ("A", "B"):
+        require(before["windows"][name]["pointerCounts"].get("move", 0) ==
+                focused["windows"][name]["pointerCounts"].get("move", 0),
+                f"an unsupported move reached window {name}")
+    print("focused pointer move reported unsupported without a native event")
+
+    for event in events:
+        input_window(peer, snapshot, event)
+    before_counts = before["windows"]["A"]["pointerCounts"]
+    expected = {"down": start_point, "drag": end_point, "up": end_point, "scroll": scroll_point}
+    try:
+        after = state_when(directory, "native scroll and completed drag",
+                           lambda row: row["windows"]["A"]["pointerCounts"].get("up", 0) > before_counts.get("up", 0))
+    except RuntimeError as error:
+        raise RuntimeError(f"{error}: {read_state(directory)}") from error
+    a, b = (after["windows"][name] for name in ("A", "B"))
+    require(a["scrollDelta"] == [7, -5], f"selected window received an incorrect scroll delta: {a['scrollDelta']}")
+    for kind, location in expected.items():
+        require(a["pointerCounts"].get(kind, 0) == before_counts.get(kind, 0) + 1
+                and a["pointerPoints"].get(kind) == location,
+                f"selected window did not receive exactly one {kind} at {location}")
+        require(b["pointerCounts"].get(kind, 0) == before["windows"]["B"]["pointerCounts"].get(kind, 0),
+                f"control window received {kind}")
+
+    focused = command(directory, "focus", "B", lambda row: row["active"] and row["windows"]["B"]["key"])
+    denied_move, denied_point = point(211, 78)
+    for event in [{"kind": "pointer-move", "point": denied_move}, *events]:
+        input_window(peer, snapshot, event, "not_focused")
+    checked = command(directory, "state")
+    for name in ("A", "B"):
+        after_denial = checked["windows"][name]
+        require(after_denial["movePoints"].count(denied_point) == focused["windows"][name]["movePoints"].count(denied_point),
+                "a denied move reached the fixture")
+        require(all(after_denial["pointerCounts"].get(kind, 0) == focused["windows"][name]["pointerCounts"].get(kind, 0)
+                    for kind in expected), "a denied gesture reached the fixture")
+    print("native drag and scroll reached only the focused selected window at capture-local coordinates")
+    return checked
+
+
 def live(ext, env, identity, directory, initial, peer):
     initial = command(directory, "focus", predicate=lambda row: row["active"] and row["windows"]["A"]["key"])
     prior = find_window(discover(peer, initial), initial, "A")["window"]
@@ -336,7 +400,8 @@ def live(ext, env, identity, directory, initial, peer):
     moved = command(directory, "move", predicate=lambda row: row["windows"]["A"]["bounds"] != target["bounds"])
     input_window(peer, snapshot, click, "stale")
     moved_capture = capture(peer, window)
-    input_window(peer, moved_capture, marker_click(directory, moved_capture, moved["windows"]["A"]["marker"]))
+    moved_click = marker_click(directory, moved_capture, moved["windows"]["A"]["marker"])
+    input_window(peer, moved_capture, moved_click)
     state = state_when(directory, "native pointer hit after recapture",
                        lambda row: row["windows"]["A"]["hits"] == 2)
     control_before = initial["windows"]["B"]
@@ -346,13 +411,69 @@ def live(ext, env, identity, directory, initial, peer):
     require(state["windows"]["A"]["keys"] == initial["windows"]["A"]["keys"],
             "a rejected keyboard operation still reached the target")
 
+    state = pointer_gestures(peer, directory, moved_capture)
+    first_button = ax_element(observe(peer, window), "fixture.button.A")
     with serve(ext, env, identity, exclude=peer.session) as second:
         second.call("describe", {"window": window}, "stale")
-        require(find_window(discover(second, state), state, "A")["window"] != window, "session reused a window handle")
-    peer.call("close", {"window": window})
+        second_target = find_window(discover(second, state), state, "A")
+        require(second_target["id"] == target["id"], "the second session discovered a different native window")
+        second_window = second_target["window"]
+        require(second_window != window, "session reused a window handle")
+        second_bound = second.call("bind", {"window": second_window})
+        require(second_bound["window"] == second_window and second_bound["id"] == target["id"],
+                "the second session did not bind that exact window")
+
+        # The second session has its own current receipt and AX snapshot for
+        # the same native window. Only the supplied child handle is foreign.
+        second_capture = capture(second, second_window)
+        require(second_capture["capture"] != moved_capture["capture"], "session reused a capture handle")
+        foreign_capture = {"window": second_window, "capture": moved_capture["capture"]}
+        input_window(second, foreign_capture, moved_click, "stale")
+
+        second_button = ax_element(observe(second, second_window), "fixture.button.A")
+        require(second_button != first_button, "session reused an Accessibility handle")
+        second.call("ax-perform", {"window": second_window, "element": first_button, "action": "AXPress"}, "stale")
+        print("cross-session window, capture and Accessibility handles were rejected")
+
+        original_a = state["windows"]["A"]
+        replaced = command(directory, "replace-window",
+                           predicate=lambda row: "A" in row["windows"] and row["active"] and row["windows"]["A"]["key"] and
+                           row["windows"]["A"]["bounds"] == original_a["bounds"] and
+                           row["windows"]["A"]["windowNumber"] != original_a["windowNumber"])
+        require(replaced["pid"] == initial["pid"], "replacement window changed the process")
+        require(replaced["windows"]["B"]["windowNumber"] == state["windows"]["B"]["windowNumber"],
+                "replacement changed the control window")
+        input_window(second, second_capture, moved_click, "stale")
+        second.call("describe", {"window": second_window}, "stale")
+
+    peer.call("ax-perform", {"window": window, "element": first_button, "action": "AXPress"}, "stale")
     peer.call("describe", {"window": window}, "stale")
+    peer.call("capture", {"window": window, "max_pixels": 1_500_000,
+                          "max_bytes": 3_000_000, "timeout_ms": 3000}, "stale")
+
+    with serve(ext, env, identity, exclude=peer.session) as fresh:
+        found = discover(fresh, replaced)
+        require(all(window["id"] != target["id"] for window in found), "original window remained discoverable")
+        replacement_target = find_window(found, replaced, "A")
+        fresh_window = fresh.call("bind", {"window": replacement_target["window"]})["window"]
+        require(fresh.call("describe", {"window": fresh_window})["id"] == replacement_target["id"],
+                "new session did not retain the replacement identity")
+        new_capture = capture(fresh, fresh_window)
+        new_click = marker_click(directory, new_capture, replaced["windows"]["A"]["marker"])
+        command(directory, "focus", predicate=lambda row: row["active"] and row["windows"]["A"]["key"])
+        input_window(fresh, new_capture, new_click)
+        final = state_when(directory, "fresh click on the replacement window", lambda row: row["windows"]["A"]["hits"] == 1)
+        require(final["windows"]["A"]["presses"] == 0 and final["windows"]["A"]["downs"] == 1,
+                "the replacement received a stale action")
+        require(all(final["windows"]["B"][key] == state["windows"]["B"][key] for key in ("downs", "hits", "presses", "keys", "text")),
+                "the control window received an operation during replacement")
+        fresh.call("close", {"window": fresh_window})
+        fresh.call("describe", {"window": fresh_window}, "stale")
+    print("replacing A at identical bounds invalidated its old handles and required a fresh attachment")
     os.kill(initial["pid"], 0)
-    require(read_state(directory)["pid"] == initial["pid"], "closing the session stopped the fixture")
+    state = read_state(directory)
+    require(state["pid"] == initial["pid"] and set(state["windows"]) == {"A", "B"},
+            "closing the session stopped the fixture or closed one of its windows")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

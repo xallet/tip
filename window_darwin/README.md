@@ -6,26 +6,39 @@ uses its normal macOS build and runtime. This adapter validates native
 permissions and window identity. The caller decides which window and operations
 to approve, and owns audit and any viewer-facing protocol.
 
-## Install and connect
+## Build and install on this Mac
 
-Once the release index is published, install from that index.
+Use macOS 14 or later, Swift 5.10 or later, Python 3, and Ext 0.2.2 or
+later with libledger. Run these commands from `window_darwin` in a checkout
+of the adapter revision you reviewed. The build uses the
+[Ext macOS 0.5.0 Swift SDK](https://github.com/webong/ext/releases/tag/ext-macos-v0.5.0).
+It applies an ad hoc signature to the provider, verifies the signature,
+and seals the provider and license notices as an Ext package.
 
 ```sh
-ext source add window-darwin https://github.com/xallet/tip/releases/download/window_darwin-v1.0.0/index.json
-ext package install --source window-darwin
+ARCH=arm64  # Use amd64 on Intel.
+EXT_DARWIN_SDK= EXT_SIGN_IDENTITY=- bash scripts/release.sh dist "$ARCH"
 ```
 
-For a local signed build, supply the archive and its reviewed SHA-256.
+The output directory must be new. Review `dist/index.json` and use its archive
+checksum to pin the install. Ext checks the checksum and requires an
+explicit trust decision before serving the package.
 
 ```sh
-ext package install ./dist/window_darwin-1.0.0-darwin-arm64.zip --sha256 <reviewed-sha256>
-```
-
-Review the installed package, approve it, and start the session host.
-
-```sh
+archive="dist/window_darwin-1.0.0-darwin-$ARCH.zip"
+REVIEWED_SHA256=$(/usr/bin/python3 -c '
+import json, sys
+print(json.load(sys.stdin)["packages"][sys.argv[1]]["sha256"])
+' "darwin/$ARCH" < dist/index.json)
+ext package install "$archive" --sha256 "$REVIEWED_SHA256"
 ext package inspect window_darwin
 ext package trust window_darwin
+ext package verify window_darwin
+```
+
+## Connect to a window
+
+```sh
 ext package serve window_darwin ext.system.surface.session@v1
 ```
 
@@ -49,9 +62,9 @@ withdraw the peer registration. The selected application keeps running.
 Capture uses Screen Recording and requires macOS 14 or later. Accessibility
 operations require macOS Accessibility access. Pointer operations also require
 permission to post events and exact-window focus. Clicks and drags require the
-selected app to be frontmost. Keyboard events report `unsupported`. macOS routes
-synthetic key events to the current responder, so it cannot guarantee delivery
-to the selected window through this transport.
+selected app to be frontmost. The adapter refuses pointer moves and keyboard
+input because AppKit can deliver a process-posted move to multiple windows
+in that process and routes its key events to the current responder.
 
 ## Contract
 
@@ -72,18 +85,22 @@ operation surface and the response carries a payload or an error object.
 
 - `bounds` is `{x,y,width,height}`. `features` reports `capture`, `pointer`,
   `keyboard`, and `accessibility` as `available`, `denied`, or `unsupported`.
-  Use these as availability observations. Each operation checks its own
+  The `pointer` field summarizes click, drag, and scroll availability. Both
+  `pointer` and `accessibility` report `unsupported` when macOS lacks the
+  Accessibility bridge used to identify the exact window. When the bridge is
+  available, missing grants report `denied`. Capture reports macOS support
+  and Screen Recording availability. Each operation checks its own
   permission and target state.
 - `geometry` is `{bounds,pixel_width,pixel_height}`. `image` carries `format`
   (`image/png`), `width`, `height`, and base64 `data`. `capture` issues a
   receipt for that geometry. The next successful capture replaces the
   receipt. A window move or resize invalidates the old geometry.
-- `input.kind` supports `pointer-move`, `pointer-click`, `pointer-drag`, and
-  `pointer-scroll`. Supply a window-local integer `point:{x,y}` in capture
-  pixels. A drag also requires `end:{x,y}`. Clicks accept `button` (`left`,
-  `right`, or `middle`) and default to left. Scrolling accepts `delta_x` and
-  `delta_y`. The `keyboard-text` and `keyboard-key` kinds return
-  `unsupported`.
+- `input.kind` supports `pointer-click`, `pointer-drag`, and `pointer-scroll`.
+  Supply a window-local integer `point:{x,y}` in capture pixels. A drag also
+  requires `end:{x,y}`. Clicks accept `button` (`left`, `right`, or `middle`)
+  and default to left. Scrolling accepts `delta_x` and `delta_y`. After
+  target validation, `pointer-move`, `keyboard-text`, and `keyboard-key`
+  return `unsupported`.
 - The Accessibility observation `status` uses Ext surface collection status.
   Each element reports an `element` handle, `parent` when present,
   `attributes`, `writable_attributes`, and `actions`. A fresh observation
@@ -95,7 +112,10 @@ operation surface and the response carries a payload or an error object.
 - Discovery accepts up to 256 windows. Accessibility observation accepts up
   to 512 elements and depth 64. Capture accepts up to 16 MiB of encoded PNG.
   Requested timeouts are 1 to 30,000 ms and the Ext call deadline can shorten
-  them. Ext's peer host caps each forwarded call at five seconds.
+  them. Capture and Accessibility observation use one deadline across target
+  validation, native work, and response encoding. A timed-out or canceled
+  request does not publish a new capture or element handle. Ext's peer host
+  caps each forwarded call at five seconds.
 
 | Error code | Meaning |
 | --- | --- |
@@ -108,60 +128,28 @@ operation surface and the response carries a payload or an error object.
 | `timeout`, `canceled` | The call reached its deadline or was canceled. |
 | `unavailable` | The native operation failed. |
 
-## Build and acceptance
+## Native acceptance
 
-Run this in `window_darwin` on macOS with Swift and Ext. Release builds use
-the pinned `ext-macos-0.5.0` Swift SDK. The script applies hardened-runtime
-signing, verifies the signature, and seals the signed executable as an Ext
-package together with third-party license notices. Its output contains the
-archive and the platform index for publication.
+Use a logged-in desktop session with the macOS grants described above. Keep
+the disposable fixture visible and let the harness manage its focus. Run
+this from `window_darwin` with the archive and digest from the build above.
 
 ```sh
-EXT_SIGN_IDENTITY='Developer ID Application: Example Team (TEAMID)' scripts/release.sh dist
+EXT_SIGN_IDENTITY=- /usr/bin/python3 scripts/acceptance.py "$archive" "$REVIEWED_SHA256"
 ```
 
-The default build targets the host architecture. An Apple silicon Mac with
-Rosetta can build both targets and write one index.
-
-```sh
-EXT_SIGN_IDENTITY='Developer ID Application: Example Team (TEAMID)' scripts/release.sh dist arm64 amd64
-```
-
-When building target archives on separate runners, place them in one directory
-and run `ext package index dist/index.json dist/window_darwin-*.zip`.
-
-Before public distribution, submit each final ZIP to Apple's notarization
-service using a configured keychain profile.
-[Apple's notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
-
-```sh
-for archive in dist/window_darwin-*.zip; do
-  xcrun notarytool submit "$archive" --keychain-profile "$NOTARY_PROFILE" --wait
-done
-```
-
-Record an `Accepted` result and submission ID for each archive. Keep the same
-ZIP bytes and publish them with the matching index on the versioned release.
-
-Run the signed two-window acceptance with the archive and its SHA-256 from the
-reviewed index. Use a logged-in macOS 14 or later session. Grant Screen Recording
-and Accessibility to the process identity macOS associates with the adapter
-host, keep the fixture visible, and let the harness manage focus. The command
-creates a private Ext home, verifies the archive's executable signature, checks
-the install and trust boundary, launches the signed fixture, and exercises
-capture geometry, pointer delivery, control-window isolation, scoped AX writes,
-stale captures and elements, and peer cleanup.
-
-```sh
-scripts/acceptance.py /path/to/window_darwin-1.0.0-darwin-arm64.zip <reviewed-sha256>
-```
+The harness creates a fresh Ext home and verifies the archive signature,
+install, and trust boundary. It drives the fixture through the installed
+Ext package and checks capture geometry, native clicks, drags, and scrolls,
+scoped Accessibility, focus isolation, stale and foreign handles, and window
+replacement at identical bounds. It verifies that rejected keyboard and
+pointer-move requests produce no native events, and that both fixture
+windows survive session cleanup.
 
 Use `--smoke` to check signing, sealing, trust, and persistent transport
 without running the graphical fixture. The Ext executable must match the
-archive's target architecture. For amd64 testing on Apple silicon, set `EXT`
-to an x86_64 Ext executable and use x86_64 or universal native libraries.
-Set `EXT_LEDGER_LIBRARY` when libledger is outside its bundled location.
-When running the harness with an arm64 Python process and an x86_64 Ext
-executable, use a universal libledger so both processes can load it.
-For local development, `EXT_SIGN_IDENTITY=-` requests ad-hoc signing.
-`EXT_DARWIN_SDK` can point to a staged standalone Swift SDK for that build.
+archive's target architecture. Set `EXT` to select the Ext executable for
+the build and harness. For amd64 testing on Apple silicon, use Rosetta and
+an x86_64 Ext executable. Set `EXT_LEDGER_LIBRARY` when libledger is outside
+its bundled location. When an arm64 Python process runs the harness with an
+x86_64 Ext executable, use a universal libledger so both processes can load it.

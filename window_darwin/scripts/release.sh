@@ -41,7 +41,7 @@ trap 'rm -rf "$work" "$assets"' EXIT
 mkdir -p "$work/source"
 export CLANG_MODULE_CACHE_PATH="${CLANG_MODULE_CACHE_PATH:-$work/clang-cache}"
 export SWIFTPM_MODULECACHE_OVERRIDE="${SWIFTPM_MODULECACHE_OVERRIDE:-$work/swift-cache}"
-cp -R "$root/Package.swift" "$root/Sources" "$work/source/"
+cp -R "$root/Package.swift" "$root/Sources" "$root/Tests" "$work/source/"
 if [[ -f "$root/Package.resolved" ]]; then
   cp "$root/Package.resolved" "$work/source/"
 fi

@@ -110,22 +110,25 @@ final class SelectedWindow {
 
     private func description(_ target: Target) -> WindowDescription {
         let permission = SystemPermissionObserver.observe()
-        let ax = permission.accessibility.state == "ready"
-        let input = ax && CGPreflightPostEventAccess()
+        let windowScopeAvailable = SystemAccessibilityObserver.supportsWindowScope
+        let accessibilityGranted = permission.accessibility.state == "ready"
+        let eventPostingGranted = windowScopeAvailable && accessibilityGranted && CGPreflightPostEventAccess()
         let capture: WindowDescription.Features.Availability
         if #available(macOS 14, *) {
             capture = permission.screenRecording.state == "ready" ? .available : .denied
         } else {
             capture = .unsupported
         }
-        let features = WindowDescription.Features(capture: capture, pointer: input ? .available : .denied,
-                                                  keyboard: .unsupported,
-                                                  accessibility: ax ? .available : .denied)
+        let features = WindowDescription.Features(
+            capture: capture, windowScopeAvailable: windowScopeAvailable,
+            accessibilityGranted: accessibilityGranted, eventPostingGranted: eventPostingGranted
+        )
         return WindowDescription(window: target.handle, info: target.info, features: features)
     }
 
     private func capture(_ call: Call) async throws -> Data {
         let request: CaptureRequest = try call.decodePayload()
+        let deadline = try requestDeadline(call, requested: request.timeoutMS)
         let target = try refresh(request.window)
         guard (1...(16 * 1024 * 1024)).contains(request.maxBytes) else {
             throw invalid("invalid capture byte limit")
@@ -134,20 +137,19 @@ final class SelectedWindow {
             throw RemoteError(code: "unsupported", message: "capture requires macOS 14 or later")
         }
         let options = try SurfaceCaptureOptions(maxPixels: request.maxPixels, maxBytes: request.maxBytes,
-                                                timeout: timeout(call, requested: request.timeoutMS))
+                                                timeout: deadline.remaining())
         let image = try await controller.capture(window: target.info, options: options)
         let handle = Handle()
         let geometry = CaptureGeometry(bounds: target.info.bounds, pixelWidth: image.width, pixelHeight: image.height)
         let result = try encode(Capture(window: target.handle, capture: handle, geometry: geometry, image: image))
-        try call.checkDeadline()
+        try checkCompletion(call, deadline: deadline)
         receipt = Receipt(handle: handle, info: target.info, geometry: geometry)
         return result
     }
 
     private func input(_ call: Call) throws -> Data {
         let request: InputRequest = try call.decodePayload()
-        let budget = try timeout(call, requested: request.timeoutMS)
-        let deadline = DispatchTime.now() + budget
+        let deadline = try requestDeadline(call, requested: request.timeoutMS)
         let target = try refresh(request.window)
         guard let receipt, receipt.handle == request.capture, receipt.info.bounds == target.info.bounds else {
             throw stale
@@ -155,7 +157,7 @@ final class SelectedWindow {
         let input = request.input
         let options = try SurfaceControlOptions(maxTextLength: request.maxTextRunes)
         let native = SystemSurfaceController(options: options, beforeDelivery: {
-            if DispatchTime.now() >= deadline { throw SurfaceControlError.timeout }
+            if DispatchTime.now() >= deadline.end { throw SurfaceControlError.timeout }
             try call.checkDeadline()
         })
         let window = receipt.info
@@ -191,13 +193,14 @@ final class SelectedWindow {
 
     private func observeAccessibility(_ call: Call) throws -> Data {
         let request: AccessibilityObservationRequest = try call.decodePayload()
+        let deadline = try requestDeadline(call, requested: request.timeoutMS)
         let target = try refresh(request.window)
         guard (1...512).contains(request.maxElements), (1...64).contains(request.maxDepth) else {
             throw invalid("invalid accessibility limits")
         }
         let options = try AccessibilityOptions(maxElements: request.maxElements, maxDepth: request.maxDepth,
                                                includeText: request.includeText,
-                                               timeout: timeout(call, requested: request.timeoutMS))
+                                               timeout: deadline.remaining())
         let scope = AccessibilityScope(pid: target.info.pid, processStartID: target.info.processStartID, window: target.info)
         let observation = try SystemAccessibilityObserver(options: options).observe(scope: scope)
         let handles = Dictionary(uniqueKeysWithValues: observation.elements.map { ($0.handle, Handle()) })
@@ -215,9 +218,10 @@ final class SelectedWindow {
         guard result.count <= 12 * 1024 * 1024 else {
             throw RemoteError(code: "limit", message: "accessibility response exceeds the wire limit")
         }
-        try call.checkDeadline()
-        accessibility = Accessibility(observation: observation,
+        let snapshot = Accessibility(observation: observation,
             handles: Dictionary(uniqueKeysWithValues: handles.map { ($0.value, $0.key) }))
+        try checkCompletion(call, deadline: deadline)
+        accessibility = snapshot
         return result
     }
 
@@ -253,6 +257,16 @@ final class SelectedWindow {
         receipt = nil
         accessibility = nil
         target = nil
+    }
+
+    private func requestDeadline(_ call: Call, requested: Int) throws -> WindowRequestDeadline {
+        let start = DispatchTime.now()
+        return try WindowRequestDeadline(start: start, seconds: timeout(call, requested: requested))
+    }
+
+    private func checkCompletion(_ call: Call, deadline: WindowRequestDeadline) throws {
+        _ = try deadline.remaining()
+        guard call.remainingMilliseconds > 0 else { throw SurfaceControlError.timeout }
     }
 
     private func timeout(_ call: Call, requested: Int = 30_000) throws -> TimeInterval {

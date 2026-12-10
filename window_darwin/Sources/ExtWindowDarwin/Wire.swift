@@ -103,6 +103,19 @@ struct WindowDescription: Encodable {
         let pointer: Availability
         let keyboard: Availability
         let accessibility: Availability
+
+        init(capture: Availability, windowScopeAvailable: Bool,
+             accessibilityGranted: Bool, eventPostingGranted: Bool) {
+            self.capture = capture
+            keyboard = .unsupported
+            guard windowScopeAvailable else {
+                pointer = .unsupported
+                accessibility = .unsupported
+                return
+            }
+            pointer = accessibilityGranted && eventPostingGranted ? .available : .denied
+            accessibility = accessibilityGranted ? .available : .denied
+        }
     }
 }
 
